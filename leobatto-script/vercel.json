@@ -1,0 +1,32 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "",
+  "buildCommand": "node build.mjs",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/", "destination": "/LeobattoTool.ps1" },
+    { "source": "/default", "destination": "/default.ps1" },
+    { "source": "/diagnostico", "destination": "/diagnostico.ps1" },
+    { "source": "/gui", "destination": "/gui.ps1" },
+    { "source": "/mantenimiento", "destination": "/mantenimiento.ps1" },
+    { "source": "/version", "destination": "/version.txt" }
+  ],
+  "redirects": [
+    {
+      "source": "/beta",
+      "destination": "https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.12/leobatto-script/LeobattoTool.ps1",
+      "permanent": false
+    }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "Content-Type", "value": "text/plain; charset=utf-8" },
+        { "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    }
+  ]
+}
