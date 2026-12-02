@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Soporte informático en Mar del Plata | Leobatto</title>
+  <title>Soporte informático en Mar del Plata | Leobatto.com</title>
   <meta name="description" content="Soporte informático en Mar del Plata para empresas, profesionales y hogares. Redes, Wi‑Fi, hosting, dominios, automatización y asistencia técnica.">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
   <meta name="theme-color" content="#07111f">
@@ -15,12 +15,17 @@
   <meta property="og:locale" content="es_AR">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Leobatto.com">
-  <meta property="og:title" content="Soporte informático en Mar del Plata | Leobatto">
+  <meta property="og:title" content="Soporte informático en Mar del Plata | Leobatto.com">
   <meta property="og:description" content="Soporte técnico, redes, Wi‑Fi, hosting y automatización para empresas, profesionales y hogares en Mar del Plata.">
   <meta property="og:url" content="https://leobatto.com/">
-  <meta name="twitter:card" content="summary">
-  <meta name="twitter:title" content="Soporte informático en Mar del Plata | Leobatto">
+  <meta property="og:image" content="https://leobatto.com/assets/og-leobatto.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Leobatto: soporte informático en Mar del Plata">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Soporte informático en Mar del Plata | Leobatto.com">
   <meta name="twitter:description" content="Soporte técnico, redes, Wi‑Fi, hosting y automatización en Mar del Plata.">
+  <meta name="twitter:image" content="https://leobatto.com/assets/og-leobatto.jpg">
   <link rel="icon" type="image/jpeg" href="/assets/logo-leobatto.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -46,9 +51,18 @@
           "width": 516,
           "height": 421
         },
-        "image": "https://leobatto.com/assets/logo-leobatto.jpg",
+        "image": [
+          "https://leobatto.com/assets/og-leobatto.jpg",
+          "https://leobatto.com/assets/logo-leobatto.jpg"
+        ],
         "email": "info@leobatto.com",
         "telephone": "+54 9 223 449-3274",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Mar del Plata",
+          "addressRegion": "Buenos Aires",
+          "addressCountry": "AR"
+        },
         "areaServed": {
           "@type": "City",
           "name": "Mar del Plata",
@@ -77,7 +91,13 @@
           "MikroTik",
           "Hosting y dominios",
           "Automatización IT"
-        ]
+        ],
+        "subOrganization": {
+          "@id": "https://domotica.leobatto.com/#organization"
+        },
+        "founder": {
+          "@id": "https://leobatto.com/#leonardo-battocletti"
+        }
       },
       {
         "@type": "WebSite",
@@ -93,7 +113,7 @@
         "@type": "WebPage",
         "@id": "https://leobatto.com/#webpage",
         "url": "https://leobatto.com/",
-        "name": "Soporte informático en Mar del Plata | Leobatto",
+        "name": "Soporte informático en Mar del Plata | Leobatto.com",
         "description": "Soporte técnico, redes, Wi-Fi, hosting, dominios y automatización en Mar del Plata.",
         "inLanguage": "es-AR",
         "isPartOf": {
@@ -104,7 +124,9 @@
         },
         "primaryImageOfPage": {
           "@type": "ImageObject",
-          "url": "https://leobatto.com/assets/logo-leobatto.jpg"
+          "url": "https://leobatto.com/assets/og-leobatto.jpg",
+          "width": 1200,
+          "height": 630
         }
       },
       {
@@ -130,35 +152,36 @@
           "name": "Servicios informáticos",
           "itemListElement": [
             {
-              "@type": "Offer",
-              "itemOffered": {
-                "@type": "Service",
-                "name": "Soporte técnico y reparación de equipos"
-              }
+              "@type": "Service",
+              "name": "Soporte técnico y reparación de equipos"
             },
             {
-              "@type": "Offer",
-              "itemOffered": {
-                "@type": "Service",
-                "name": "Redes, Wi-Fi y conectividad"
-              }
+              "@type": "Service",
+              "name": "Redes, Wi-Fi y conectividad"
             },
             {
-              "@type": "Offer",
-              "itemOffered": {
-                "@type": "Service",
-                "name": "Hosting, dominios y correo corporativo"
-              }
+              "@type": "Service",
+              "name": "Hosting, dominios y correo corporativo"
             },
             {
-              "@type": "Offer",
-              "itemOffered": {
-                "@type": "Service",
-                "name": "Automatización IT y asesoramiento"
-              }
+              "@type": "Service",
+              "name": "Automatización IT y asesoramiento"
             }
           ]
         }
+      },
+      {
+        "@type": "Person",
+        "@id": "https://leobatto.com/#leonardo-battocletti",
+        "name": "Leonardo Battocletti",
+        "jobTitle": "Administrador de sistemas",
+        "url": "https://leobatto.com/#quien-soy",
+        "worksFor": {
+          "@id": "https://leobatto.com/#localbusiness"
+        },
+        "sameAs": [
+          "https://www.linkedin.com/in/leobatto/"
+        ]
       }
     ]
   }
@@ -167,12 +190,13 @@
 <body>
   <a class="skip-link" href="#contenido">Saltar al contenido</a>
   <header class="site-header">
-    <a class="brand" href="#inicio" aria-label="Leobatto.com, inicio"><img src="assets/logo-leobatto.jpg" width="516" height="421" alt="Leobatto"></a>
+    <a class="brand" href="#inicio" aria-label="Leobatto.com, inicio"><img src="assets/logo-leobatto-144.webp" width="144" height="117" alt="Leobatto"></a>
     <button class="menu-button" type="button" aria-expanded="false" aria-controls="nav"><span></span><span></span><span></span><span class="sr-only">Abrir menú</span></button>
     <nav id="nav" aria-label="Navegación principal">
       <a href="#servicios">Servicios</a>
       <a href="#ecosistema">Ecosistema</a>
       <a href="#metodo">Cómo trabajamos</a>
+      <a href="#quien-soy">Quién soy</a>
       <a class="nav-contact" href="#contacto" data-analytics-event="cta_click" data-analytics-name="contactar" data-analytics-location="navegacion">Contactar</a>
     </nav>
   </header>
@@ -185,7 +209,7 @@
       <div class="container hero-layout">
         <div class="hero-copy">
           <p class="eyebrow"><span></span> Soluciones informáticas · Mar del Plata</p>
-          <h1>Soporte informático que funciona.<br><em>Tecnología que responde.</em></h1>
+          <h1>Soporte informático en Mar del Plata.<br><em>Tecnología que responde.</em></h1>
           <p>Ayudamos a empresas, profesionales y hogares de Mar del Plata con soporte técnico, redes estables, hosting y automatizaciones pensadas para el uso diario.</p>
           <div class="hero-actions">
             <a class="button primary" href="https://wa.me/5492234493274?text=Hola%20Leo%2C%20necesito%20asesoramiento%20inform%C3%A1tico." target="_blank" rel="noopener noreferrer" data-analytics-event="generate_lead" data-analytics-method="whatsapp" data-analytics-location="hero">Hablar por WhatsApp <span>↗</span></a>
@@ -235,6 +259,13 @@
       </div>
     </section>
 
+    <section class="section about" id="quien-soy">
+      <div class="container about-layout">
+        <div class="about-copy"><p class="eyebrow dark">QUIÉN ESTÁ DETRÁS</p><h2>Leonardo Battocletti</h2><p>Soy administrador de sistemas en Mar del Plata. Detrás de Leobatto estoy yo: atiendo personalmente cada consulta, desde una notebook que no arranca hasta la red de una oficina o la automatización de una casa.</p><p>Trabajo en mi taller, a domicilio y de forma remota. Mi manera de trabajar es simple: entender el problema, explicar las opciones con palabras claras y dejar todo documentado.</p><a class="about-link" href="https://www.linkedin.com/in/leobatto/" target="_blank" rel="noopener noreferrer" data-analytics-event="select_content" data-analytics-content-type="perfil" data-analytics-item-id="linkedin" data-analytics-location="quien-soy">Ver mi perfil en LinkedIn ↗</a></div>
+        <div class="reviews"><p class="eyebrow dark">OPINIONES EN GOOGLE MAPS</p><ul><li><blockquote>“Leo me demostró ser un excelente profesional, con una gran capacidad para comunicar términos técnicos y un especial esmero en la documentación de su trabajo.”</blockquote><cite>Matías Scaglione</cite></li><li><blockquote>“Excelente soporte técnico para la PC, tanto en software como en hardware. Muy confiable, para recomendar!”</blockquote><cite>Angel Arribere</cite></li><li><blockquote>“Excelente trabajo de Leo!. Super confiable. Lo recomiendo 100%”</blockquote><cite>Jairo Goicoechea</cite></li><li><blockquote>“Es crack. Y además, su predisposición y ética laboral intachables.”</blockquote><cite>Juan Macchiavelli</cite></li></ul><a class="about-link" href="https://maps.app.goo.gl/VGf4GBD4QizsdT9H6" target="_blank" rel="noopener noreferrer" data-analytics-event="select_content" data-analytics-content-type="opiniones" data-analytics-item-id="google_maps" data-analytics-location="quien-soy">Ver todas las opiniones en Google Maps ↗</a></div>
+      </div>
+    </section>
+
     <section class="contact" id="contacto">
       <div class="container contact-layout">
         <div><p class="eyebrow">HABLEMOS</p><h2>Contame qué necesitás resolver.</h2><p>Podés escribir por WhatsApp o email. Si todavía no sabés cuál es la solución, empezamos por entender el problema.</p></div>
@@ -247,7 +278,7 @@
     </section>
   </main>
 
-  <footer><div class="container footer-grid"><a class="brand" href="#inicio"><img src="assets/logo-leobatto.jpg" width="516" height="421" alt="Leobatto"></a><p>Soluciones informáticas claras, estables y acompañadas.</p><div><a href="https://domotica.leobatto.com/" data-analytics-event="select_content" data-analytics-content-type="ecosistema" data-analytics-item-id="domotica" data-analytics-location="footer">Domótica</a><a href="https://www.google.com/maps/place/Leobatto+Soluciones+Inform%C3%A1ticas/data=!4m2!3m1!1s0x0:0x1ebd419a12dba262" target="_blank" rel="noopener noreferrer" data-analytics-event="select_content" data-analytics-content-type="perfil_comercial" data-analytics-item-id="google_maps" data-analytics-location="footer">Google Maps</a><a href="/privacidad/">Política de privacidad</a><a href="/cookies/">Política de cookies</a></div><p>Mar del Plata, Argentina<br>© <span id="year"></span> Leobatto.com<br><a class="footer-credit" href="https://leobatto.com/">Sitio desarrollado por Leobatto.com – Soluciones Informáticas</a></p></div></footer>
+  <footer><div class="container footer-grid"><a class="brand" href="#inicio"><img src="assets/logo-leobatto-144.webp" width="144" height="117" loading="lazy" alt="Leobatto"></a><p>Soluciones informáticas claras, estables y acompañadas.</p><div><a href="https://domotica.leobatto.com/" data-analytics-event="select_content" data-analytics-content-type="ecosistema" data-analytics-item-id="domotica" data-analytics-location="footer">Domótica</a><a href="https://www.google.com/maps/place/Leobatto+Soluciones+Inform%C3%A1ticas/data=!4m2!3m1!1s0x0:0x1ebd419a12dba262" target="_blank" rel="noopener noreferrer" data-analytics-event="select_content" data-analytics-content-type="perfil_comercial" data-analytics-item-id="google_maps" data-analytics-location="footer">Google Maps</a><a href="/privacidad/">Política de privacidad</a><a href="/cookies/">Política de cookies</a></div><p>Mar del Plata, Argentina<br>© <span id="year"></span> Leobatto.com<br><a class="footer-credit" href="https://leobatto.com/">Sitio desarrollado por Leobatto.com – Soluciones Informáticas</a></p></div></footer>
   <script src="assets/app.js" defer></script>
 </body>
 </html>
