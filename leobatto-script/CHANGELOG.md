@@ -1,5 +1,25 @@
 # Cambios
 
+## 0.13.0 — 18/12/2026
+
+### Reparaciones puntuales (las mismas soluciones que FixWin 11)
+
+- Nueva pestaña **Reparaciones**, con las soluciones de [FixWin 11](https://www.thewindowsclub.com/fixwin-windows-pc-repair-software) (The Windows Club) reescritas para la herramienta. Ninguna viene marcada: se eligen según el problema de cada equipo. Al tocar una reparación aparece qué hace.
+  - **Explorador de archivos:** ícono de la Papelera (faltante o en gris), ícono de la Papelera que no se actualiza, Papelera dañada, Explorador que no arranca (shell de Winlogon), miniaturas, Opciones de carpeta, opción de archivos ocultos, "Clase no registrada", errores de WerMgr/WerFault y lectora de CD/DVD que no aparece.
+  - **Red e Internet:** caché DNS, TCP/IP, Winsock, firewall, restablecimiento de adaptadores de red (Wi-Fi que falla tras actualizar) y cliente Telnet.
+  - **Sistema y Windows Update:** componentes e historial de Windows Update (une las tres de FixWin), DISM RestoreHealth forzado, Configuración que no abre, menú Inicio y búsqueda, caché de la Store (0x8024001e), volver a registrar todas las apps, caché de miniaturas, activación de Windows, tiempo restante de batería, Windows Sandbox, WSL y sincronización de OneDrive.
+  - **Herramientas del sistema:** Administrador de tareas, CMD y Regedit bloqueados; consolas MMC, gpedit y Administrador de dispositivos; Búsqueda de Windows; Restaurar sistema; Microsoft Defender bloqueado por directiva; Centro de seguridad; app Seguridad de Windows.
+  - **Adicionales:** Hibernar, acoplar ventanas / Aero Peek / Aero Shake, listas de accesos directos, notificaciones, caché de íconos, Windows Script Host, repositorio WMI, directivas de grupo locales (no se ejecuta en equipos de dominio), contador de uso de datos y Bloc de notas clásico.
+- Nueva pestaña **Solucionadores**: botones que abren al instante los solucionadores de Windows (audio, red, impresora, Windows Update, Store, Bluetooth, etc.).
+- Los valores de directivas que se quitan quedan en el log con su valor anterior: si aparecen sin motivo, pueden ser señal de malware.
+- Lo que se renombra (SoftwareDistribution, catroot2, GroupPolicy, sru) queda como `*.bak-fecha` y la clase de CD/DVD se respalda en `C:\Soft\Backup` antes de tocarla.
+- Las reparaciones corren después de los ajustes de Windows, así una reparación gana sobre un ajuste opuesto (por ejemplo, Hibernar).
+- Las que necesitan reinicio activan la recomendación de reiniciar al final.
+- Reporte HTML: sección "Reparaciones aplicadas".
+- Consola: una pregunta (por defecto No) y una lista numerada para elegir. Parámetros nuevos: `-Repair` (acepta el final del id, por ejemplo `-Repair Winsock,DnsFlush`) y `-ListRepairs` (muestra el catálogo y sale).
+- No se incluyeron, a propósito: las de Internet Explorer, Grupo Hogar, Reproductor de Windows Media, Notas rápidas clásicas, Office tras actualizar y el error 0x8004230c (no aplican a Windows 10/11 actuales); volver a registrar todas las DLL del sistema (lento y riesgoso); entradas duplicadas de OneDrive (no hay arreglo genérico seguro); e información avanzada del sistema (ya está en el reporte).
+- `/beta` apunta a la rama `leobatto-tool-v0.13`.
+
 ## 0.12.0 — 27/11/2026
 
 ### Ajustes de Windows (debloat) al estilo WinUtil

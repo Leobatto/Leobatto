@@ -15,7 +15,7 @@
   "redirects": [
     {
       "source": "/beta",
-      "destination": "https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.12/leobatto-script/LeobattoTool.ps1",
+      "destination": "https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.13/leobatto-script/LeobattoTool.ps1",
       "permanent": false
     }
   ],

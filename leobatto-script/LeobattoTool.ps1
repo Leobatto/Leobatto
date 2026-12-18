@@ -8,6 +8,8 @@ param(
     [string[]]$ExcludeTweak = @(),
     [switch]$SkipTweaks,
     [switch]$UndoTweaks,
+    [string[]]$Repair = @(),
+    [switch]$ListRepairs,
     [ValidateSet('Leobatto','Default','Diagnostico','Mantenimiento')][string]$Profile = 'Leobatto'
 )
 
@@ -15,7 +17,7 @@ Set-StrictMode -Version 2.0
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'Continue'
 
-$script:ToolVersion = '0.12.0'
+$script:ToolVersion = '0.13.0'
 $script:Apps = @'
 [
   { "name": "AnyDesk", "id": "AnyDeskSoftwareGmbH.AnyDesk", "choco": "anydesk", "officialUrl": "https://download.anydesk.com/AnyDesk.exe", "officialArgs": "--install \"C:\\Program Files (x86)\\AnyDesk\" --start-with-win --silent --create-shortcuts --create-desktop-icon" },
@@ -133,6 +135,9 @@ $script:ReportPath = $null
 $script:AppliedTweaks = New-Object 'System.Collections.Generic.List[string]'
 $script:TweakSummary = ''
 $script:ExplorerRestartNeeded = $false
+$script:AppliedRepairs = New-Object 'System.Collections.Generic.List[string]'
+$script:RepairFixSummary = ''
+$script:RepairWarnings = 0
 
 function Assert-Administrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -411,6 +416,11 @@ function Get-RunChoices {
         }
     }
     $script:Choices.Tweaks = @(Resolve-TweakSelection $tweakIds)
+    $repairIds = @()
+    if (-not $diagnosticOnly -and -not $NonInteractive -and (Confirm-Choice '¿Querés aplicar reparaciones puntuales (como FixWin)?' $false)) {
+        $repairIds = @(Read-RepairChoicesFromConsole)
+    }
+    $script:Choices.Repairs = @(Resolve-RepairSelection $repairIds)
     $script:Choices.RunWindowsUpdate = Confirm-Choice '¿Buscar, descargar e instalar actualizaciones de Windows?' $true
     $script:Choices.RunRepairs = Confirm-Choice '¿Ejecutar comprobaciones DISM y SFC? Puede demorar bastante.' $false
     Write-Host ''
@@ -560,6 +570,65 @@ function Show-LeobattoToolGui {
         $tweaksTab.Controls.Add($tweakNote)
     }
 
+    # Reparaciones (las mismas soluciones que FixWin 11)
+    $repairLists = @()
+    if ($Profile -ne 'Diagnostico') {
+        $repairTab = New-Object System.Windows.Forms.TabPage
+        $repairTab.Text = 'Reparaciones'
+        $repairTab.BackColor = $panelColor
+        $tabs.TabPages.Add($repairTab)
+
+        $preselectedRepairs = @(Resolve-RepairSelection @())
+        $repairHelp = New-Object System.Windows.Forms.Label
+        $repairHelp.Text = 'Nada viene marcado: elegí sólo lo que haga falta en este equipo. Tocá una reparación para ver qué hace.'
+        $repairHelp.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
+        $repairHelp.SetBounds(628, 254, 290, 150)
+        $repairTab.Controls.Add($repairHelp)
+
+        $repairGroups = @(
+            @{ Name = 'Explorador'; Title = 'Explorador de archivos'; Left = 16; Top = 8 },
+            @{ Name = 'Red'; Title = 'Red e Internet'; Left = 322; Top = 8 },
+            @{ Name = 'Sistema'; Title = 'Sistema y Windows Update'; Left = 628; Top = 8 },
+            @{ Name = 'Herramientas'; Title = 'Herramientas del sistema'; Left = 16; Top = 214 },
+            @{ Name = 'Adicionales'; Title = 'Reparaciones adicionales'; Left = 322; Top = 214 }
+        )
+        foreach ($group in $repairGroups) {
+            $label = New-Object System.Windows.Forms.Label
+            $label.Text = $group.Title
+            $label.ForeColor = $accent
+            $label.Font = New-Object System.Drawing.Font -ArgumentList 'Segoe UI Semibold', 10
+            $label.SetBounds($group.Left, $group.Top, 290, 22)
+            $repairTab.Controls.Add($label)
+
+            $list = New-Object System.Windows.Forms.CheckedListBox
+            $list.CheckOnClick = $true
+            $list.HorizontalScrollbar = $true
+            $list.BackColor = $listColor
+            $list.ForeColor = [System.Drawing.Color]::White
+            $list.Font = New-Object System.Drawing.Font -ArgumentList 'Segoe UI', 9
+            $list.SetBounds($group.Left, ($group.Top + 26), 292, 166)
+            $items = @($script:RepairCatalog | Where-Object { $_.Group -eq $group.Name })
+            foreach ($item in $items) { [void]$list.Items.Add([string]$item.Label, ($preselectedRepairs -contains $item.Id)) }
+            $list.Tag = $items
+            $list.Add_SelectedIndexChanged({
+                if ($this.SelectedIndex -ge 0) { $repairHelp.Text = [string]$this.Tag[$this.SelectedIndex].Detail }
+            }.GetNewClosure())
+            $repairTab.Controls.Add($list)
+            $repairLists += ,@{ List = $list; Items = $items }
+        }
+
+        $noRepairButton = New-Object System.Windows.Forms.Button
+        $noRepairButton.Text = 'Ninguna'
+        $noRepairButton.SetBounds(628, 214, 100, 30)
+        $noRepairButton.FlatStyle = 'Flat'
+        $repairTab.Controls.Add($noRepairButton)
+        $noRepairButton.Add_Click({
+            foreach ($entry in $repairLists) {
+                for ($i = 0; $i -lt $entry.Items.Count; $i++) { $entry.List.SetItemChecked($i, $false) }
+            }
+        }.GetNewClosure())
+    }
+
     # Windows
     $windowsTab = New-Object System.Windows.Forms.TabPage
     $windowsTab.Text = 'Windows'
@@ -589,6 +658,33 @@ function Show-LeobattoToolGui {
     $reportInfo.SetBounds(28, 82, 820, 190)
     $diagnosticTab.Controls.Add($repairBox)
     $diagnosticTab.Controls.Add($reportInfo)
+
+    # Solucionadores de Windows (se abren al instante; no forman parte de la ejecución)
+    $troubleTab = New-Object System.Windows.Forms.TabPage
+    $troubleTab.Text = 'Solucionadores'
+    $troubleTab.BackColor = $panelColor
+    $tabs.TabPages.Add($troubleTab)
+    $troubleInfo = New-Object System.Windows.Forms.Label
+    $troubleInfo.Text = 'Abren el solucionador de problemas de Windows en otra ventana. En Windows 11 reciente algunos abren la app Obtener ayuda.'
+    $troubleInfo.ForeColor = [System.Drawing.Color]::FromArgb(148, 163, 184)
+    $troubleInfo.SetBounds(16, 12, 880, 40)
+    $troubleTab.Controls.Add($troubleInfo)
+    $troubleIndex = 0
+    foreach ($troubleshooter in $script:TroubleshooterCatalog) {
+        $button = New-Object System.Windows.Forms.Button
+        $button.Text = [string]$troubleshooter.Label
+        $button.Tag = [string]$troubleshooter.Id
+        $button.FlatStyle = 'Flat'
+        $column = $troubleIndex % 3
+        $row = [math]::Floor($troubleIndex / 3)
+        $button.SetBounds((16 + $column * 300), (60 + $row * 44), 288, 36)
+        $button.Add_Click({
+            $form.TopMost = $false
+            Start-LeobattoTroubleshooter ([string]$this.Tag)
+        })
+        $troubleTab.Controls.Add($button)
+        $troubleIndex++
+    }
 
     $runButton = New-Object System.Windows.Forms.Button
     $runButton.Text = 'Ejecutar selección'
@@ -632,6 +728,11 @@ function Show-LeobattoToolGui {
     $script:Choices.Tweaks = @(Resolve-TweakSelection @($selectedTweaks))
     $script:Choices.RunWindowsUpdate = $updateBox.Checked
     $script:Choices.RunRepairs = $repairBox.Checked
+    $selectedRepairs = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($entry in $repairLists) {
+        foreach ($index in $entry.List.CheckedIndices) { $selectedRepairs.Add([string]$entry.Items[[int]$index].Id) }
+    }
+    $script:Choices.Repairs = @(Resolve-RepairSelection @($selectedRepairs))
     $form.Dispose()
     return $true
 }
@@ -1276,6 +1377,10 @@ function New-LeobattoHtmlReport {
         $tweakItems = ($script:AppliedTweaks | ForEach-Object { "<li>$(ConvertTo-HtmlSafeText $_)</li>" }) -join ''
         $extra += "<h2>Ajustes de Windows aplicados</h2><p>$(ConvertTo-HtmlSafeText $script:TweakSummary)</p><ul>$tweakItems</ul>"
     }
+    if ($script:AppliedRepairs.Count -gt 0) {
+        $repairItems = ($script:AppliedRepairs | ForEach-Object { "<li>$(ConvertTo-HtmlSafeText $_)</li>" }) -join ''
+        $extra += "<h2>Reparaciones aplicadas</h2><p>$(ConvertTo-HtmlSafeText $script:RepairFixSummary)</p><ul>$repairItems</ul>"
+    }
     if ($script:RestorePointCreated) { $extra += "<p>Punto de restauración: $(ConvertTo-HtmlSafeText ($script:RestorePointCreated.ToString('dd/MM/yyyy HH:mm')))</p>" }
     $tasks = Convert-TableHtml $script:Results
     foreach ($state in @('OK','AVISO','ERROR','OMITIDO')) { $tasks = $tasks.Replace("<td>$state</td>", "<td class='$state'>$state</td>") }
@@ -1541,12 +1646,544 @@ function Undo-LeobattoTweaks {
     Write-Log 'Ajustes deshechos. Algunos cambios (apps quitadas, limpieza de disco) no se pueden revertir.' 'OK'
 }
 
+# ---------------------------------------------------------------------------
+# Reparaciones puntuales: mismas soluciones que FixWin 11 (The Windows Club),
+# reescritas para esta herramienta. Ninguna viene marcada: se eligen por equipo.
+# Quedaron afuera las de Internet Explorer, Grupo Hogar, Reproductor de Windows Media,
+# Notas rápidas clásicas, Office 2007 y copias de seguridad de Windows 7 (no existen en
+# Windows 10/11 actuales), volver a registrar todas las DLL (lento y riesgoso) y la
+# información avanzada del sistema (ya está en el reporte HTML).
+# ---------------------------------------------------------------------------
+
+function Remove-RegistryValueIfPresent {
+    param([string]$Path, [string[]]$Names)
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $key = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
+    if ($null -eq $key) { return }
+    $present = @($key.GetValueNames())
+    foreach ($valueName in $Names) {
+        if ($present -contains $valueName) {
+            # Si estaba puesto, es una pista (directiva, antivirus o malware): queda en el log.
+            Write-Log ("Se quita {0}\{1} (valor {2})" -f $Path, $valueName, $key.GetValue($valueName)) 'WARN'
+            Remove-ItemProperty -LiteralPath $Path -Name $valueName -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+function Remove-RegistryKeyIfPresent([string]$Path) {
+    if (Test-Path -LiteralPath $Path) {
+        Write-Log "Se quita la clave de directiva $Path" 'WARN'
+        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
+function Get-UserProfileFolders {
+    # Perfiles reales del equipo (sin cuentas de servicio).
+    $profiles = @(Get-CimInstance Win32_UserProfile -ErrorAction SilentlyContinue | Where-Object { -not $_.Special -and $_.LocalPath })
+    return @($profiles | ForEach-Object { [string]$_.LocalPath } | Where-Object { Test-Path -LiteralPath $_ })
+}
+
+function Invoke-RepairCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string]$Arguments = '',
+        [int]$TimeoutMinutes = 10,
+        [string]$Label = '',
+        [int[]]$OkCodes = @(0)
+    )
+    if ([string]::IsNullOrWhiteSpace($Label)) { $Label = [IO.Path]::GetFileName($FilePath) }
+    $code = Invoke-ProcessWithTimeout -FilePath $FilePath -Arguments $Arguments -TimeoutMinutes $TimeoutMinutes -Label $Label
+    if ($OkCodes -contains $code) { Write-Log "${Label}: correcto (código $code)." }
+    else {
+        Write-Log "${Label}: devolvió el código $code." 'WARN'
+        $script:RepairWarnings++
+    }
+    return $code
+}
+
+function Stop-ExplorerForRepair {
+    Get-Process explorer -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+}
+
+function Start-ExplorerAfterRepair {
+    Start-Sleep -Seconds 1
+    if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process "$env:SystemRoot\explorer.exe" }
+}
+
+function Register-AppxFromManifest {
+    # Vuelve a registrar paquetes de apps ya instalados (lo mismo que hace FixWin con Add-AppxPackage).
+    param([string[]]$NamePatterns = @('*'))
+    $packages = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($pattern in $NamePatterns) {
+        foreach ($package in @(Get-AppxPackage -AllUsers -Name $pattern -ErrorAction SilentlyContinue)) { $packages.Add($package) }
+    }
+    $unique = @($packages | Where-Object { $_.InstallLocation -and -not $_.IsFramework } | Sort-Object PackageFullName -Unique)
+    if ($unique.Count -eq 0) {
+        Write-Log ("No se encontraron apps para: {0}" -f ($NamePatterns -join ', ')) 'SKIP'
+        return
+    }
+    $ok = 0
+    $failed = 0
+    foreach ($package in $unique) {
+        $manifest = Join-Path ([string]$package.InstallLocation) 'AppxManifest.xml'
+        if (-not (Test-Path -LiteralPath $manifest)) { continue }
+        try {
+            Add-AppxPackage -DisableDevelopmentMode -Register $manifest -ErrorAction Stop
+            $ok++
+        }
+        catch {
+            $failed++
+            Write-Log ("No se pudo registrar {0}: {1}" -f $package.Name, $_.Exception.Message) 'WARN'
+        }
+    }
+    Write-Log ("Apps registradas de nuevo: {0} correctas, {1} con error." -f $ok, $failed)
+    if ($failed -gt 0 -and $ok -eq 0) { $script:RepairWarnings++ }
+}
+
+function Reset-WindowsUpdateComponents {
+    # Equivale a las tres de FixWin: historial de Windows Update, actualizaciones trabadas y errores de Windows Update.
+    $services = @('wuauserv', 'usosvc', 'bits', 'cryptsvc', 'msiserver')
+    foreach ($name in $services) { Stop-Service -Name $name -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Seconds 3
+    $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+    foreach ($folder in @("$env:SystemRoot\SoftwareDistribution", "$env:SystemRoot\System32\catroot2")) {
+        if (-not (Test-Path -LiteralPath $folder)) { continue }
+        $newName = '{0}.bak-{1}' -f (Split-Path $folder -Leaf), $stamp
+        try {
+            Rename-Item -LiteralPath $folder -NewName $newName -ErrorAction Stop
+            Write-Log "Carpeta $folder renombrada a $newName (se puede borrar después)."
+        }
+        catch {
+            Write-Log "No se pudo renombrar ${folder}: $($_.Exception.Message)" 'WARN'
+            $script:RepairWarnings++
+        }
+    }
+    $downloader = Join-Path $env:ProgramData 'Microsoft\Network\Downloader'
+    Get-ChildItem -LiteralPath $downloader -Filter 'qmgr*.dat' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+    foreach ($name in @('cryptsvc', 'bits', 'wuauserv')) { Start-Service -Name $name -ErrorAction SilentlyContinue }
+    Write-Log 'Componentes de Windows Update reiniciados. El historial de actualizaciones queda vacío.'
+}
+
+function New-RepairEntry {
+    param(
+        [string]$Id, [string]$Group, [string]$Label, [string]$Detail,
+        [bool]$Restart = $false,
+        [scriptblock]$Action
+    )
+    return [pscustomobject]@{ Id = $Id; Group = $Group; Label = $Label; Detail = $Detail; Restart = $Restart; Action = $Action }
+}
+
+$script:RecycleBinClsid = '{645FF040-5081-101B-9F08-00AA002F954E}'
+
+$script:RepairCatalog = @(
+    # ----- Explorador de archivos -----
+    (New-RepairEntry 'FW_RecycleBinIcon' 'Explorador' 'Papelera: mostrar el ícono en el Escritorio' 'Quita las directivas que ocultan la Papelera y la vuelve a mostrar en el Escritorio. También arregla la opción en gris en Configuración de iconos del escritorio.' $false {
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows\CurrentVersion\Policies\NonEnum" @($script:RecycleBinClsid) }
+        foreach ($view in @('NewStartPanel', 'ClassicStartMenu')) {
+            Set-RegistryValue "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\$view" $script:RecycleBinClsid 0 'DWord'
+        }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_RecycleBinRefresh' 'Explorador' 'Papelera: el ícono no cambia al vaciarla o llenarla' 'Restablece los íconos de Papelera llena y vacía.' $false {
+        $iconKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\CLSID\$($script:RecycleBinClsid)\DefaultIcon"
+        $dll = Join-Path $env:SystemRoot 'System32\imageres.dll'
+        Set-RegistryValue $iconKey '(default)' "$dll,-54"
+        Set-RegistryValue $iconKey 'Full' "$dll,-54"
+        Set-RegistryValue $iconKey 'Empty' "$dll,-55"
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_RecycleBinReset' 'Explorador' 'Papelera dañada: restablecer (la vacía)' 'Borra la carpeta $Recycle.Bin de cada disco fijo; Windows la vuelve a crear. Se pierde lo que haya en la Papelera.' $false {
+        foreach ($disk in @(Get-CimInstance Win32_LogicalDisk -Filter 'DriveType=3' -ErrorAction SilentlyContinue)) {
+            $bin = Join-Path ([string]$disk.DeviceID + '\') '$Recycle.Bin'
+            if (Test-Path -LiteralPath $bin) {
+                Remove-Item -LiteralPath $bin -Recurse -Force -ErrorAction SilentlyContinue
+                Write-Log "Papelera restablecida en $($disk.DeviceID)"
+            }
+        }
+    }),
+    (New-RepairEntry 'FW_ExplorerStartup' 'Explorador' 'Explorador: que arranque al iniciar sesión' 'Deja explorer.exe como shell de Windows. Si había otro programa en su lugar, queda anotado en el log: suele ser malware.' $false {
+        $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        $current = [string](Get-SafeRegistryValue $winlogon 'Shell')
+        if ($current -ne 'explorer.exe') {
+            Write-Log "La shell de Windows era '$current'. Se restablece a explorer.exe." 'WARN'
+            Set-RegistryValue $winlogon 'Shell' 'explorer.exe'
+        }
+        Remove-RegistryValueIfPresent 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon' @('Shell')
+    }),
+    (New-RepairEntry 'FW_Thumbnails' 'Explorador' 'Miniaturas: volver a mostrarlas en el Explorador' 'Desactiva la opción "Mostrar siempre iconos, nunca vistas en miniatura" y quita las directivas que las bloquean.' $false {
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'IconsOnly' 0 'DWord'
+        foreach ($root in @('HKCU:', 'HKLM:')) {
+            Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" @('DisableThumbnails', 'NoThumbnailCache')
+            Remove-RegistryValueIfPresent "$root\Software\Policies\Microsoft\Windows\Explorer" @('DisableThumbnails', 'DisableThumbsDBOnNetworkFolders')
+        }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_FolderOptions' 'Explorador' 'Opciones de carpeta: volver a habilitarlas' 'Quita la directiva NoFolderOptions, que esconde Opciones de carpeta en el Explorador.' $false {
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" @('NoFolderOptions') }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_HiddenFilesOption' 'Explorador' 'Archivos ocultos: la opción "Mostrar" no queda marcada' 'Repara la clave que usa Opciones de carpeta para mostrar archivos, carpetas y unidades ocultos. Algunos virus la rompen.' $false {
+        $base = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\Advanced\Folder\Hidden'
+        Set-RegistryValue "$base\SHOWALL" 'CheckedValue' 1 'DWord'
+        Set-RegistryValue "$base\SHOWALL" 'Type' 'radio'
+        Set-RegistryValue "$base\NOHIDDEN" 'CheckedValue' 2 'DWord'
+        Set-RegistryValue "$base\NOHIDDEN" 'Type' 'radio'
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_ClassNotRegistered' 'Explorador' 'Error "Clase no registrada" en el Explorador' 'Vuelve a registrar ExplorerFrame.dll y reinicia el Explorador.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\regsvr32.exe" '/s ExplorerFrame.dll' 2 'Registrar ExplorerFrame.dll' | Out-Null
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_WerErrors' 'Explorador' 'Errores de WerMgr.exe o WerFault.exe' 'Deja el servicio de informe de errores en Manual y vacía la cola de informes pendientes.' $false {
+        if (Get-Service -Name 'WerSvc' -ErrorAction SilentlyContinue) { Set-Service -Name 'WerSvc' -StartupType Manual -ErrorAction SilentlyContinue }
+        foreach ($folder in @('ReportQueue', 'ReportArchive', 'Temp')) {
+            $path = Join-Path $env:ProgramData "Microsoft\Windows\WER\$folder"
+            if (Test-Path -LiteralPath $path) { Get-ChildItem -LiteralPath $path -Force -ErrorAction SilentlyContinue | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
+        }
+    }),
+    (New-RepairEntry 'FW_OpticalDrive' 'Explorador' 'Lectora de CD/DVD que no aparece' 'Respalda y quita los filtros UpperFilters y LowerFilters de la clase de unidades de CD/DVD. Requiere reiniciar.' $true {
+        $class = 'HKLM\SYSTEM\CurrentControlSet\Control\Class\{4D36E965-E325-11CE-BFC1-08002BE10318}'
+        $backup = Join-Path $script:ToolRoot 'Backup'
+        New-Item -Path $backup -ItemType Directory -Force | Out-Null
+        Invoke-RepairCommand "$env:SystemRoot\System32\reg.exe" ('export "{0}" "{1}" /y' -f $class, (Join-Path $backup 'ClaseCDDVD.reg')) 2 'Respaldo de la clase CD/DVD' | Out-Null
+        Remove-RegistryValueIfPresent "Registry::$class" @('UpperFilters', 'LowerFilters')
+    }),
+
+    # ----- Red e Internet -----
+    (New-RepairEntry 'FW_DnsFlush' 'Red' 'DNS: vaciar la caché' 'Equivale a ipconfig /flushdns. Sirve cuando una página no abre pero otras sí.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\ipconfig.exe" '/flushdns' 2 'Vaciar caché DNS' | Out-Null
+    }),
+    (New-RepairEntry 'FW_TcpIp' 'Red' 'TCP/IP: restablecer' 'netsh int ip reset (IPv4 e IPv6). Requiere reiniciar. Se pierden IP fijas configuradas a mano.' $true {
+        $log = Join-Path $script:LogRoot 'netsh-ip-reset.log'
+        Invoke-RepairCommand "$env:SystemRoot\System32\netsh.exe" "int ip reset `"$log`"" 3 'Restablecer TCP/IP' | Out-Null
+        Invoke-RepairCommand "$env:SystemRoot\System32\netsh.exe" 'int ipv6 reset' 3 'Restablecer IPv6' | Out-Null
+    }),
+    (New-RepairEntry 'FW_Winsock' 'Red' 'Winsock: restablecer el catálogo' 'netsh winsock reset. Arregla Internet que deja de andar después de desinstalar un antivirus o VPN. Requiere reiniciar.' $true {
+        Invoke-RepairCommand "$env:SystemRoot\System32\netsh.exe" 'winsock reset' 3 'Restablecer Winsock' | Out-Null
+    }),
+    (New-RepairEntry 'FW_Firewall' 'Red' 'Firewall de Windows: restablecer a los valores de fábrica' 'netsh advfirewall reset. Borra las reglas agregadas: algunos programas pueden volver a pedir permiso.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\netsh.exe" 'advfirewall reset' 3 'Restablecer firewall' | Out-Null
+    }),
+    (New-RepairEntry 'FW_NetworkReset' 'Red' 'Adaptadores de red: restablecer (Wi-Fi que falla tras actualizar)' 'Equivale a Configuración > Red > Restablecimiento de red (netcfg -d). Quita y reinstala los adaptadores, incluidos los de VPN. No lo uses si estás conectado por acceso remoto. Requiere reiniciar.' $true {
+        Invoke-RepairCommand "$env:SystemRoot\System32\netcfg.exe" '-d' 5 'Restablecer adaptadores de red' | Out-Null
+    }),
+    (New-RepairEntry 'FW_Telnet' 'Red' 'Telnet: instalar el cliente' 'Habilita la característica opcional TelnetClient (el comando telnet no se reconoce).' $false {
+        Enable-WindowsOptionalFeature -Online -FeatureName 'TelnetClient' -All -NoRestart -ErrorAction Stop | Out-Null
+        Write-Log 'Cliente Telnet habilitado.'
+    }),
+
+    # ----- Sistema y Windows Update -----
+    (New-RepairEntry 'FW_WindowsUpdateReset' 'Sistema' 'Windows Update: reiniciar componentes y borrar el historial' 'Para actualizaciones trabadas o con error. Detiene los servicios, renombra SoftwareDistribution y catroot2 y los vuelve a iniciar. Conviene reiniciar.' $true {
+        Reset-WindowsUpdateComponents
+    }),
+    (New-RepairEntry 'FW_ComponentStore' 'Sistema' 'Almacén de componentes: reparar con DISM' 'DISM /RestoreHealth aunque CheckHealth diga que la imagen está sana. Puede tardar hasta una hora.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\Dism.exe" '/Online /Cleanup-Image /RestoreHealth' 60 'DISM RestoreHealth' | Out-Null
+    }),
+    (New-RepairEntry 'FW_SettingsApp' 'Sistema' 'Configuración: no abre' 'Vuelve a registrar la app Configuración.' $false {
+        Register-AppxFromManifest @('windows.immersivecontrolpanel')
+    }),
+    (New-RepairEntry 'FW_StartMenu' 'Sistema' 'Menú Inicio o búsqueda: no responde' 'Vuelve a registrar el menú Inicio, la shell y la búsqueda, y reinicia el Explorador.' $false {
+        Register-AppxFromManifest @('Microsoft.Windows.StartMenuExperienceHost', 'Microsoft.Windows.ShellExperienceHost', 'MicrosoftWindows.Client.CBS', 'Microsoft.Windows.Search')
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_StoreCache' 'Sistema' 'Microsoft Store: vaciar la caché (descargas trabadas, 0x8024001e)' 'Ejecuta wsreset y vuelve a registrar la Store.' $false {
+        try { Invoke-RepairCommand "$env:SystemRoot\System32\wsreset.exe" '' 5 'wsreset' | Out-Null }
+        catch { Write-Log "wsreset: $($_.Exception.Message)" 'WARN'; $script:RepairWarnings++ }
+        Get-Process WinStore.App -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+        Register-AppxFromManifest @('Microsoft.WindowsStore')
+    }),
+    (New-RepairEntry 'FW_StoreApps' 'Sistema' 'Apps de la Store que no abren: volver a registrarlas todas' 'Vuelve a registrar todas las apps instaladas. Puede tardar unos 10 minutos y mostrar errores sueltos que no importan.' $false {
+        Register-AppxFromManifest @('*')
+    }),
+    (New-RepairEntry 'FW_ThumbCache' 'Sistema' 'Caché de miniaturas: borrar' 'Borra thumbcache_*.db de cada usuario. Windows la vuelve a generar.' $false {
+        Stop-ExplorerForRepair
+        try {
+            foreach ($folder in @(Get-UserProfileFolders)) {
+                $cache = Join-Path $folder 'AppData\Local\Microsoft\Windows\Explorer'
+                Get-ChildItem -LiteralPath $cache -Filter 'thumbcache_*.db' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        }
+        finally { Start-ExplorerAfterRepair }
+    }),
+    (New-RepairEntry 'FW_Activation' 'Sistema' 'Activación de Windows: reintentar' 'Ejecuta slmgr /ato. Sólo activa si el equipo tiene licencia válida (digital o clave ya cargada).' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\cscript.exe" "//NoLogo `"$env:SystemRoot\System32\slmgr.vbs`" /ato" 3 'Activación de Windows' | Out-Null
+    }),
+    (New-RepairEntry 'FW_BatteryTime' 'Sistema' 'Batería: mostrar el tiempo restante' 'Habilita la estimación de tiempo restante en el ícono de la batería. Requiere reiniciar.' $true {
+        $power = 'HKLM:\SYSTEM\CurrentControlSet\Control\Power'
+        Set-RegistryValue $power 'EnergyEstimationEnabled' 1 'DWord'
+        Remove-RegistryValueIfPresent $power @('EnergyEstimationDisabled', 'UserBatteryDischargeEstimator')
+    }),
+    (New-RepairEntry 'FW_Sandbox' 'Sistema' 'Windows Sandbox: no inicia' 'Habilita Windows Sandbox y sus dependencias. Sólo en Windows Pro, Enterprise o Education con virtualización activa. Requiere reiniciar.' $true {
+        $feature = Get-WindowsOptionalFeature -Online -FeatureName 'Containers-DisposableClientVM' -ErrorAction SilentlyContinue
+        if (-not $feature) { Write-Log 'Windows Sandbox no está disponible en esta edición de Windows.' 'SKIP'; return }
+        Enable-WindowsOptionalFeature -Online -FeatureName 'Containers-DisposableClientVM' -All -NoRestart -ErrorAction Stop | Out-Null
+        Write-Log 'Windows Sandbox habilitado.'
+    }),
+    (New-RepairEntry 'FW_Wsl' 'Sistema' 'WSL: error WslRegistrationDistribution' 'Habilita el Subsistema de Windows para Linux y la Plataforma de máquina virtual, y actualiza WSL. Requiere reiniciar.' $true {
+        foreach ($name in @('Microsoft-Windows-Subsystem-Linux', 'VirtualMachinePlatform')) {
+            Enable-WindowsOptionalFeature -Online -FeatureName $name -All -NoRestart -ErrorAction Stop | Out-Null
+        }
+        $wsl = Join-Path $env:SystemRoot 'System32\wsl.exe'
+        if (Test-Path -LiteralPath $wsl) { Invoke-RepairCommand $wsl '--update' 15 'Actualizar WSL' | Out-Null }
+    }),
+    (New-RepairEntry 'FW_OneDriveSync' 'Sistema' 'OneDrive: desactivar la sincronización' 'Pone la directiva DisableFileSyncNGSC. Para volver atrás, borrar ese valor en HKLM\SOFTWARE\Policies\Microsoft\Windows\OneDrive.' $false {
+        Set-RegistryValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\OneDrive' 'DisableFileSyncNGSC' 1 'DWord'
+        Get-Process OneDrive -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    }),
+
+    # ----- Herramientas del sistema -----
+    (New-RepairEntry 'FW_AdminTools' 'Herramientas' 'Administrador de tareas, CMD y Regedit: volver a habilitar' 'Quita las directivas DisableTaskMgr, DisableCMD y DisableRegistryTools. Si estaban puestas sin motivo, revisá el equipo con un antivirus.' $false {
+        foreach ($root in @('HKCU:', 'HKLM:')) {
+            Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows\CurrentVersion\Policies\System" @('DisableTaskMgr', 'DisableRegistryTools', 'DisableCMD')
+            Remove-RegistryValueIfPresent "$root\Software\Policies\Microsoft\Windows\System" @('DisableCMD')
+        }
+    }),
+    (New-RepairEntry 'FW_Mmc' 'Herramientas' 'Consolas MMC, gpedit y Administrador de dispositivos: quitar bloqueos' 'Quita las directivas de MMC que impiden abrir complementos como gpedit.msc o devmgmt.msc.' $false {
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryKeyIfPresent "$root\Software\Policies\Microsoft\MMC" }
+    }),
+    (New-RepairEntry 'FW_Search' 'Herramientas' 'Búsqueda de Windows: restablecer y reconstruir el índice' 'Reinicia el servicio de búsqueda y reconstruye el índice desde cero. La búsqueda tarda un rato en volver a estar completa.' $false {
+        $searchKey = 'HKLM:\SOFTWARE\Microsoft\Windows Search'
+        Stop-Service -Name 'WSearch' -Force -ErrorAction SilentlyContinue
+        Set-RegistryValue $searchKey 'SetupCompletedSuccessfully' 0 'DWord'
+        if (Get-Service -Name 'WSearch' -ErrorAction SilentlyContinue) {
+            Set-Service -Name 'WSearch' -StartupType Automatic -ErrorAction SilentlyContinue
+            Start-Service -Name 'WSearch' -ErrorAction SilentlyContinue
+        }
+    }),
+    (New-RepairEntry 'FW_SystemRestore' 'Herramientas' 'Restaurar sistema: volver a habilitarlo' 'Quita las directivas que lo desactivan, habilita la protección del disco del sistema y deja Instantáneas de volumen en Manual.' $false {
+        Remove-RegistryValueIfPresent 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore' @('DisableSR', 'DisableConfig')
+        foreach ($name in @('VSS', 'swprv')) {
+            $service = Get-Service -Name $name -ErrorAction SilentlyContinue
+            if ($service -and [string]$service.StartType -eq 'Disabled') { Set-Service -Name $name -StartupType Manual -ErrorAction SilentlyContinue }
+        }
+        Enable-ComputerRestore -Drive "$($env:SystemDrive)\" -ErrorAction Stop
+        Write-Log 'Restaurar sistema habilitado en la unidad del sistema.'
+    }),
+    (New-RepairEntry 'FW_Defender' 'Herramientas' 'Microsoft Defender: quitar bloqueos y actualizar' 'Quita las directivas que desactivan Defender (DisableAntiSpyware, protección en tiempo real) y descarga firmas nuevas. Si hay otro antivirus instalado, Defender queda en modo pasivo.' $false {
+        $policy = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender'
+        Remove-RegistryValueIfPresent $policy @('DisableAntiSpyware', 'DisableAntiVirus', 'DisableRoutinelyTakingAction')
+        Remove-RegistryValueIfPresent "$policy\Real-Time Protection" @('DisableRealtimeMonitoring', 'DisableBehaviorMonitoring', 'DisableOnAccessProtection', 'DisableScanOnRealtimeEnable', 'DisableIOAVProtection')
+        $mpcmd = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe'
+        if (Test-Path -LiteralPath $mpcmd) { Invoke-RepairCommand $mpcmd '-SignatureUpdate' 10 'Firmas de Defender' | Out-Null }
+    }),
+    (New-RepairEntry 'FW_SecurityCenter' 'Herramientas' 'Centro de seguridad: no reconoce el antivirus o el firewall' 'Deja el servicio Centro de seguridad (wscsvc) en automático e inicia el servicio.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\sc.exe" 'config wscsvc start= delayed-auto' 2 'Configurar wscsvc' | Out-Null
+        Invoke-RepairCommand "$env:SystemRoot\System32\sc.exe" 'start wscsvc' 2 'Iniciar wscsvc' -OkCodes @(0, 1056) | Out-Null
+    }),
+    (New-RepairEntry 'FW_SecurityApp' 'Herramientas' 'Seguridad de Windows: restablecer la app' 'Restablece la app Seguridad de Windows (no cambia la protección).' $false {
+        $packages = @(Get-AppxPackage -AllUsers -Name 'Microsoft.SecHealthUI' -ErrorAction SilentlyContinue)
+        if ($packages.Count -gt 0 -and (Get-Command Reset-AppxPackage -ErrorAction SilentlyContinue)) {
+            foreach ($package in $packages) { Reset-AppxPackage -Package $package.PackageFullName -ErrorAction SilentlyContinue }
+            Write-Log 'Seguridad de Windows restablecida.'
+        }
+        else { Register-AppxFromManifest @('Microsoft.SecHealthUI') }
+    }),
+
+    # ----- Reparaciones adicionales -----
+    (New-RepairEntry 'FW_Hibernate' 'Adicionales' 'Hibernar: volver a mostrar la opción' 'Activa la hibernación (powercfg /h on) y la muestra en el menú de apagado. Si también marcaste el ajuste que desactiva la hibernación, gana esta reparación.' $false {
+        Invoke-RepairCommand "$env:SystemRoot\System32\powercfg.exe" '/hibernate on' 2 'Activar hibernación' | Out-Null
+        Set-RegistryValue 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\FlyoutMenuSettings' 'ShowHibernateOption' 1 'DWord'
+    }),
+    (New-RepairEntry 'FW_Snap' 'Adicionales' 'Acoplar ventanas, Aero Peek y Aero Shake: volver a habilitar' 'Reactiva el acoplado de ventanas, la vista previa del escritorio y sacudir para minimizar.' $false {
+        Set-RegistryValue 'HKCU:\Control Panel\Desktop' 'WindowArrangementActive' '1'
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'DisallowShaking' 0 'DWord'
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'DisablePreviewDesktop' 0 'DWord'
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\DWM' 'EnableAeroPeek' 1 'DWord'
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Policies\Microsoft\Windows\Explorer" @('NoWindowMinimizingShortcuts') }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_JumpLists' 'Adicionales' 'Listas de accesos directos y archivos recientes: volver a mostrar' 'Activa el seguimiento de documentos y programas recientes y quita las directivas que lo impiden.' $false {
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackDocs' 1 'DWord'
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'Start_TrackProgs' 1 'DWord'
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows\CurrentVersion\Policies\Explorer" @('NoRecentDocsHistory', 'ClearRecentDocsOnExit', 'NoRecentDocsMenu') }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_Notifications' 'Adicionales' 'Notificaciones: volver a habilitarlas' 'Activa las notificaciones y quita las directivas que ocultan el centro de notificaciones.' $false {
+        Set-RegistryValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' 1 'DWord'
+        Remove-RegistryValueIfPresent 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' @('NoToastApplicationNotification')
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Policies\Microsoft\Windows\Explorer" @('DisableNotificationCenter') }
+        $script:ExplorerRestartNeeded = $true
+    }),
+    (New-RepairEntry 'FW_IconCache' 'Adicionales' 'Íconos del Escritorio dañados: reconstruir la caché' 'Borra IconCache.db e iconcache_*.db de cada usuario y reinicia el Explorador.' $false {
+        Stop-ExplorerForRepair
+        try {
+            foreach ($folder in @(Get-UserProfileFolders)) {
+                $local = Join-Path $folder 'AppData\Local'
+                Remove-Item -LiteralPath (Join-Path $local 'IconCache.db') -Force -ErrorAction SilentlyContinue
+                Get-ChildItem -LiteralPath (Join-Path $local 'Microsoft\Windows\Explorer') -Filter 'iconcache_*.db' -Force -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+            $ie4uinit = Join-Path $env:SystemRoot 'System32\ie4uinit.exe'
+            if (Test-Path -LiteralPath $ie4uinit) { Invoke-RepairCommand $ie4uinit '-show' 2 'Refrescar íconos' | Out-Null }
+        }
+        finally { Start-ExplorerAfterRepair }
+    }),
+    (New-RepairEntry 'FW_ScriptHost' 'Adicionales' 'Windows Script Host: volver a habilitar' 'Quita el valor que bloquea los scripts .vbs y .js. Ojo: si lo desactivó un antivirus o el área de sistemas a propósito, dejalo como está.' $false {
+        foreach ($root in @('HKCU:', 'HKLM:')) { Remove-RegistryValueIfPresent "$root\Software\Microsoft\Windows Script Host\Settings" @('Enabled') }
+    }),
+    (New-RepairEntry 'FW_WmiRepository' 'Adicionales' 'Repositorio WMI: verificar y reparar' 'winmgmt /verifyrepository y, si está inconsistente, /salvagerepository. Ayuda cuando el reporte no puede leer discos o batería.' $false {
+        $winmgmt = Join-Path $env:SystemRoot 'System32\wbem\winmgmt.exe'
+        $code = Invoke-ProcessWithTimeout -FilePath $winmgmt -Arguments '/verifyrepository' -TimeoutMinutes 5 -Label 'Verificar WMI'
+        if ($code -eq 0) { Write-Log 'Repositorio WMI consistente: no hace falta reparar.' }
+        else { Invoke-RepairCommand $winmgmt '/salvagerepository' 10 'Reparar WMI' | Out-Null }
+    }),
+    (New-RepairEntry 'FW_GroupPolicyReset' 'Adicionales' 'Directivas de grupo locales: restablecer' 'Renombra las carpetas GroupPolicy y GroupPolicyUsers y ejecuta gpupdate /force. Quita restricciones locales viejas. No se ejecuta en equipos unidos a un dominio.' $true {
+        $system = Get-CimInstance Win32_ComputerSystem -ErrorAction SilentlyContinue
+        if ($system -and $system.PartOfDomain) { Write-Log 'El equipo está en un dominio: las directivas las maneja el servidor. No se tocan.' 'SKIP'; return }
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        foreach ($name in @('GroupPolicy', 'GroupPolicyUsers')) {
+            $folder = Join-Path $env:SystemRoot "System32\$name"
+            if (Test-Path -LiteralPath $folder) {
+                Rename-Item -LiteralPath $folder -NewName ('{0}.bak-{1}' -f $name, $stamp) -ErrorAction Stop
+                Write-Log "Directivas locales respaldadas en $folder.bak-$stamp"
+            }
+        }
+        Invoke-RepairCommand "$env:SystemRoot\System32\gpupdate.exe" '/force' 5 'gpupdate' | Out-Null
+    }),
+    (New-RepairEntry 'FW_DataUsage' 'Adicionales' 'Uso de datos: reiniciar el contador' 'Detiene el servicio de directivas de diagnóstico, renombra la carpeta sru y lo vuelve a iniciar.' $false {
+        Stop-Service -Name 'DPS' -Force -ErrorAction SilentlyContinue
+        $sru = Join-Path $env:SystemRoot 'System32\sru'
+        if (Test-Path -LiteralPath $sru) {
+            try { Rename-Item -LiteralPath $sru -NewName ('sru.bak-{0}' -f (Get-Date -Format 'yyyyMMdd-HHmmss')) -ErrorAction Stop }
+            catch { Write-Log "No se pudo renombrar ${sru}: $($_.Exception.Message)" 'WARN'; $script:RepairWarnings++ }
+        }
+        Start-Service -Name 'DPS' -ErrorAction SilentlyContinue
+    }),
+    (New-RepairEntry 'FW_NotepadReset' 'Adicionales' 'Bloc de notas clásico: restablecer la configuración' 'Borra HKCU\Software\Microsoft\Notepad (fuente, tamaño de ventana, ajuste de línea).' $false {
+        if (Test-Path -LiteralPath 'HKCU:\Software\Microsoft\Notepad') { Remove-Item -LiteralPath 'HKCU:\Software\Microsoft\Notepad' -Recurse -Force }
+    })
+)
+
+# Solucionadores de Windows: se abren desde la pestaña, no corren solos.
+# En Windows 11 reciente varios redirigen a la app Obtener ayuda.
+$script:TroubleshooterCatalog = @(
+    [pscustomobject]@{ Id = 'AudioPlaybackDiagnostic'; Label = 'Reproducir audio' },
+    [pscustomobject]@{ Id = 'AudioRecordingDiagnostic'; Label = 'Grabar audio' },
+    [pscustomobject]@{ Id = 'NetworkDiagnosticsWeb'; Label = 'Conexiones a Internet' },
+    [pscustomobject]@{ Id = 'NetworkDiagnosticsNetworkAdapter'; Label = 'Adaptador de red' },
+    [pscustomobject]@{ Id = 'NetworkDiagnosticsInbound'; Label = 'Conexiones entrantes' },
+    [pscustomobject]@{ Id = 'NetworkDiagnosticsFileShare'; Label = 'Carpetas compartidas' },
+    [pscustomobject]@{ Id = 'PrinterDiagnostic'; Label = 'Impresora' },
+    [pscustomobject]@{ Id = 'DeviceDiagnostic'; Label = 'Hardware y dispositivos' },
+    [pscustomobject]@{ Id = 'PowerDiagnostic'; Label = 'Energía' },
+    [pscustomobject]@{ Id = 'MaintenanceDiagnostic'; Label = 'Mantenimiento del sistema' },
+    [pscustomobject]@{ Id = 'WindowsUpdateDiagnostic'; Label = 'Windows Update' },
+    [pscustomobject]@{ Id = 'SearchDiagnostic'; Label = 'Búsqueda e indexación' },
+    [pscustomobject]@{ Id = 'AppsDiagnostic'; Label = 'Apps de la Microsoft Store' },
+    [pscustomobject]@{ Id = 'BluetoothDiagnostic'; Label = 'Bluetooth' },
+    [pscustomobject]@{ Id = 'VideoPlaybackDiagnostic'; Label = 'Reproducción de video' },
+    [pscustomobject]@{ Id = 'ms-settings:troubleshoot'; Label = 'Abrir Configuración > Solucionar problemas' }
+)
+
+function Start-LeobattoTroubleshooter([string]$Id) {
+    try {
+        if ($Id -like 'ms-settings:*') { Start-Process $Id; return }
+        $msdt = Join-Path $env:SystemRoot 'System32\msdt.exe'
+        if (Test-Path -LiteralPath $msdt) { Start-Process -FilePath $msdt -ArgumentList "-id $Id" }
+        else { Start-Process 'ms-settings:troubleshoot' }
+        Write-Log "Solucionador abierto: $Id"
+    }
+    catch {
+        Write-Log "No se pudo abrir el solucionador ${Id}: $($_.Exception.Message)" 'WARN'
+        try { Start-Process 'ms-settings:troubleshoot' } catch { }
+    }
+}
+
+function Resolve-RepairSelection([string[]]$Selected) {
+    # -Repair acepta el id completo o su final (por ejemplo Winsock o DnsFlush).
+    $result = New-Object 'System.Collections.Generic.List[string]'
+    if ($Profile -eq 'Diagnostico') { return @() }
+    foreach ($id in @($Selected)) { if ($id -and -not $result.Contains($id)) { $result.Add($id) } }
+    foreach ($item in $script:RepairCatalog) {
+        foreach ($pattern in @($Repair)) {
+            if ($pattern -and $item.Id -like "*$pattern" -and -not $result.Contains($item.Id)) { $result.Add($item.Id) }
+        }
+    }
+    return @($result)
+}
+
+function Get-SelectedRepairIds {
+    if ($script:Choices.ContainsKey('Repairs') -and $null -ne $script:Choices.Repairs) { return @($script:Choices.Repairs) }
+    return @()
+}
+
+function Read-RepairChoicesFromConsole {
+    for ($i = 0; $i -lt $script:RepairCatalog.Count; $i++) {
+        $item = $script:RepairCatalog[$i]
+        Write-Host ("  {0,2}. [{1}] {2}" -f ($i + 1), $item.Group, $item.Label)
+    }
+    while ($true) {
+        $answer = (Read-Host 'Números de las reparaciones, separados por coma (Enter = ninguna)').Trim()
+        if ([string]::IsNullOrWhiteSpace($answer)) { return @() }
+        $ids = New-Object 'System.Collections.Generic.List[string]'
+        $valid = $true
+        foreach ($part in ($answer -split '[,; ]+')) {
+            if ([string]::IsNullOrWhiteSpace($part)) { continue }
+            $number = 0
+            if ([int]::TryParse($part, [ref]$number) -and $number -ge 1 -and $number -le $script:RepairCatalog.Count) {
+                $id = [string]$script:RepairCatalog[$number - 1].Id
+                if (-not $ids.Contains($id)) { $ids.Add($id) }
+            }
+            else { $valid = $false }
+        }
+        if ($valid) { return @($ids) }
+        Write-Host "Usá números del 1 al $($script:RepairCatalog.Count)." -ForegroundColor Yellow
+    }
+}
+
+function Show-RepairCatalog {
+    $script:RepairCatalog | ForEach-Object { [pscustomobject]@{ Id = $_.Id; Grupo = $_.Group; Reparacion = $_.Label } } | Format-Table -AutoSize | Out-Host
+    Write-Host 'Uso: & ([scriptblock]::Create((irm https://win.leobatto.com))) -Repair Winsock,DnsFlush' -ForegroundColor Cyan
+}
+
+function Invoke-LeobattoRepairs {
+    $ids = @(Get-SelectedRepairIds)
+    $selected = @($script:RepairCatalog | Where-Object { $ids -contains $_.Id })
+    if ($selected.Count -eq 0) {
+        Write-Log 'Ninguna reparación seleccionada.' 'SKIP'
+        Set-StepOutcome 'OMITIDO' 'Ninguna reparación seleccionada.'
+        return
+    }
+
+    $withWarnings = New-Object 'System.Collections.Generic.List[string]'
+    $index = 0
+    foreach ($fix in $selected) {
+        $index++
+        $label = [string]$fix.Label
+        Write-Progress -Id 2 -ParentId 1 -Activity 'Reparaciones' -Status ('[{0}/{1}] {2}' -f $index, $selected.Count, $label) -PercentComplete ([math]::Round(($index / $selected.Count) * 100, 0))
+        Write-Host ("  ↳ Reparación [{0}/{1}] {2}" -f $index, $selected.Count, $label) -ForegroundColor DarkCyan
+        $script:RepairWarnings = 0
+        try {
+            & $fix.Action
+            if ($fix.Restart) { $script:RestartRecommended = $true }
+            if ($script:RepairWarnings -gt 0) {
+                $withWarnings.Add($label)
+                $script:AppliedRepairs.Add("$label (con avisos, ver log)")
+                Write-Log "$label terminó con avisos." 'WARN'
+            }
+            else {
+                $script:AppliedRepairs.Add($label)
+                Write-Log $label 'OK'
+            }
+        }
+        catch {
+            $withWarnings.Add($label)
+            Write-Log "${label}: $($_.Exception.Message)" 'WARN'
+        }
+    }
+    Write-Progress -Id 2 -Activity 'Reparaciones' -Completed
+    Restart-ExplorerIfNeeded
+    $script:RepairFixSummary = "$($selected.Count - $withWarnings.Count) de $($selected.Count) reparaciones sin avisos."
+    if ($withWarnings.Count -gt 0) { Set-StepOutcome 'AVISO' ('Con avisos: ' + ($withWarnings -join ', ')) }
+}
+
 Assert-Administrator
 Start-ToolLogging
 
 try {
     Write-Host ''; Write-Host 'LEOBATTO WINDOWS TOOL' -ForegroundColor Cyan
     Write-Host "Versión $script:ToolVersion · Perfil $Profile" -ForegroundColor DarkCyan; Write-Host ''
+    if ($ListRepairs) { Show-RepairCatalog; return }
     if ($UndoTweaks) { Undo-LeobattoTweaks; return }
     if (-not (Get-RunChoices)) { return }
 
@@ -1554,6 +2191,7 @@ try {
     if ($Profile -ne 'Diagnostico') { $totalSteps += 4 }
     if (-not $script:IsDefault -and $Profile -ne 'Diagnostico') { $totalSteps += 3 }
     if ($script:Choices.ConfigureBrowsers) { $totalSteps++ }
+    if (@(Get-SelectedRepairIds).Count -gt 0) { $totalSteps++ }
     Initialize-ExecutionProgress -Total $totalSteps
 
     if ($Profile -ne 'Diagnostico') {
@@ -1584,6 +2222,8 @@ try {
         Invoke-ToolStep 'Mostrar Este equipo y Archivos del usuario' { Set-LeobattoDesktopIcons } | Out-Null
         Invoke-ToolStep 'Aplicar ajustes de Windows' { Invoke-LeobattoTweaks } | Out-Null
     }
+    # Después de los ajustes, para que una reparación (por ejemplo, Hibernar) gane sobre un ajuste opuesto.
+    if (@(Get-SelectedRepairIds).Count -gt 0) { Invoke-ToolStep 'Aplicar reparaciones puntuales' { Invoke-LeobattoRepairs } | Out-Null }
     Invoke-ToolStep 'Diagnóstico DISM y SFC' { Invoke-OptionalSystemRepairs } | Out-Null
     Invoke-ToolStep 'Limpiar archivos temporales' {
         if (Test-TweakSelected 'LB_TempFiles') { Clear-TemporaryFiles } else { Write-Log 'Limpieza de temporales no seleccionada.' 'SKIP'; Set-StepOutcome 'OMITIDO' 'No seleccionado.' }

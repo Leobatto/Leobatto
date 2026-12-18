@@ -5,7 +5,7 @@ PowerShell automation tool for preparing, maintaining and diagnosing Windows PCs
 ## Source
 
 - Main script: [LeobattoTool.ps1](./LeobattoTool.ps1)
-- Version in this source: **0.12.0** (see [CHANGELOG.md](./CHANGELOG.md))
+- Version in this source: **0.13.0** (see [CHANGELOG.md](./CHANGELOG.md))
 - Compatibility requirement: **Windows PowerShell 5.1 or later**
 - Source was recovered from the published Leobatto Windows Tool page at `win.leobatto.com`.
 
@@ -16,18 +16,18 @@ PowerShell automation tool for preparing, maintaining and diagnosing Windows PCs
 - `Diagnostico` — diagnostic mode
 - `Mantenimiento` — maintenance mode
 
-## Probar esta versión (rama leobatto-tool-v0.12)
+## Probar esta versión (rama leobatto-tool-v0.13)
 
 Abrir **Windows PowerShell como Administrador** y ejecutar:
 
 ```powershell
-irm https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.12/leobatto-script/LeobattoTool.ps1 | iex
+irm https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.13/leobatto-script/LeobattoTool.ps1 | iex
 ```
 
 Con parámetros (por ejemplo, sin el ajuste de Modo juego):
 
 ```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.12/leobatto-script/LeobattoTool.ps1))) -ExcludeTweak GameMode
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Leobatto/Leobatto/leobatto-tool-v0.13/leobatto-script/LeobattoTool.ps1))) -ExcludeTweak GameMode
 ```
 
 `win.leobatto.com` sigue entregando la versión publicada hasta que se actualice.
@@ -49,6 +49,7 @@ Optional parameters:
 - `-SkipOffice`
 - `-UseGui $true`
 - `-Profile Leobatto|Default|Diagnostico|Mantenimiento`
+- `-Repair <ids>` / `-ListRepairs`
 
 ## Important
 
@@ -66,4 +67,13 @@ irm https://win.leobatto.com | iex                                   # asks once
 & ([scriptblock]::Create((irm https://win.leobatto.com))) -NonInteractive -ExcludeTweak GameMode,WindowsAI
 & ([scriptblock]::Create((irm https://win.leobatto.com))) -SkipTweaks
 & ([scriptblock]::Create((irm https://win.leobatto.com))) -UndoTweaks   # restore the last batch
+```
+
+## Reparaciones (equivalentes a FixWin 11)
+
+La pestaña **Reparaciones** trae las soluciones de FixWin 11 reescritas para la herramienta, agrupadas en Explorador, Red, Sistema, Herramientas y Adicionales. Ninguna viene marcada. La pestaña **Solucionadores** abre los solucionadores de Windows.
+
+```powershell
+& ([scriptblock]::Create((irm https://win.leobatto.com))) -ListRepairs                      # ver el catálogo
+& ([scriptblock]::Create((irm https://win.leobatto.com))) -NonInteractive -Repair Winsock,DnsFlush,TcpIp
 ```
